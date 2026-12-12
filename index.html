@@ -503,6 +503,12 @@ let state=null, currentStaff=null, currentUser=null;
 const COLLECTIONS=['settings','meta','routes','vehicles','drivers','customers','agents','trips','parcels','expenses','maintenance','contracts'];
 function markDirty(c){ try{ if(window.__STORE__) window.__STORE__.markDirty(c); }catch(e){ console.error('markDirty',c,e);} }
 async function flush(){ try{ if(window.__STORE__) return await window.__STORE__.flush(); }catch(e){ console.error('flush',e);} }
+/* [NX30] Ghi TỪNG GHẾ + CỘNG DỒN tiền thẳng lên máy chủ. Trước đây cả chuyến (mọi ghế) và nợ đại lý / chi tiêu khách
+   bị ghi đè nguyên bản ghi từ RAM ⇒ 2 máy bán ghế cùng chuyến gần cùng lúc thì vé của máy này xoá vé của máy kia. */
+function storeSeat(t,code,bk){ try{ if(window.__STORE__&&window.__STORE__.seatSet) return window.__STORE__.seatSet(t.id,code,bk); }catch(e){ console.error('storeSeat',e);} return false; }
+function storeInc(col,id,field,delta){ try{ if(window.__STORE__&&window.__STORE__.inc) return window.__STORE__.inc(col,id,field,delta); }catch(e){ console.error('storeInc',e);} return false; }
+function addNum(o,field,delta,col){ const before=num(o[field]); o[field]=before+delta; storeInc(col,o.id,field,o[field]-before); markDirty(col); }
+function subNum(o,field,delta,col){ const before=num(o[field]); o[field]=Math.max(0,before-delta); storeInc(col,o.id,field,o[field]-before); markDirty(col); }
 async function loadState(){ if(window.__STORE__ && window.__STORE__.load){ await window.__STORE__.load(); } else { state=seed(); } }
 function freshSeed(){ return seed(); }
 
@@ -840,6 +846,15 @@ function bookSeatSheet(t,code){
     +'<button class="btn ok block" onclick="saveBooking(\''+t.id+'\',\''+code+'\',false)">💾 Lưu chỗ</button>'
     +'<button class="btn amber block" onclick="saveBooking(\''+t.id+'\',\''+code+'\',true)">🖨️ Lưu & In vé</button>';
   openSheet('🎫 Bán ghế '+code,body,foot);
+  /* [NX30] Sửa vé: điền sẵn thông tin vé cũ (trước đây form trống, mặc định "Đã thu" ⇒ dễ sửa sai tiền) */
+  const ob=t.seats&&t.seats[code];
+  if(ob){ try{
+    const setV=(id,val)=>{ const el=$('#'+id); if(el&&val!=null)el.value=val; };
+    setV('bk-cust',ob.custId||''); setV('bk-name',ob.name||''); setV('bk-phone',ob.phone||'');
+    setV('bk-pick',ob.pickup||''); setV('bk-drop',ob.dropoff||''); setV('bk-price',num(ob.price));
+    setV('bk-agent',ob.agentId||''); setV('bk-note',ob.note||'');
+    const pd=$('#bk-paid'); if(pd)pd.checked=!!ob.paid; if(ob.method)setV('bk-method',ob.method);
+  }catch(e){ console.error('prefill',e); } }
 }
 window.bookSeatSheet=bookSeatSheet;
 function fillCust(){ const id=v('bk-cust'); const c=custById(id); if(c){ $('#bk-name').value=c.name; $('#bk-phone').value=c.phone; } }
@@ -850,11 +865,17 @@ function saveBooking(tripId,code,doprint){
   const bk={ name, phone:v('bk-phone'), pickup:v('bk-pick'), dropoff:v('bk-drop'),
     price:vn('bk-price'), paid:chk('bk-paid'), method:chk('bk-paid')?v('bk-method'):'', agentId:v('bk-agent'),
     note:v('bk-note'), custId:v('bk-cust'), ts:Date.now() };
-  t.seats[code]=bk;
+  /* [NX30] Sửa vé: trả lại phần đã cộng của vé cũ rồi mới cộng vé mới (trước đây nợ đại lý + chi tiêu/điểm khách bị cộng 2 lần) */
+  const old=t.seats[code];
+  if(old){
+    if(old.agentId){ const a=agentById(old.agentId); if(a){ const comm=Math.round(num(old.price)*(a.commissionPct||0)/100); subNum(a,'debt',num(old.price)-comm,'agents'); } }
+    if(old.custId&&old.paid){ const c=custById(old.custId); if(c){ const lo=st().settings.loyalty||{}; subNum(c,'spent',num(old.price),'customers'); subNum(c,'points',Math.floor(num(old.price)/(lo.ratePer||100000)),'customers'); } }
+  }
+  t.seats[code]=bk; storeSeat(t,code,bk);
   // đại lý: cộng nợ (đại lý thu tiền khách, giữ hoa hồng, nợ nhà xe phần còn lại)
-  if(bk.agentId){ const a=agentById(bk.agentId); if(a){ const comm=Math.round(bk.price*(a.commissionPct||0)/100); a.debt=num(a.debt)+ (bk.price-comm); markDirty('agents'); } }
+  if(bk.agentId){ const a=agentById(bk.agentId); if(a){ const comm=Math.round(bk.price*(a.commissionPct||0)/100); addNum(a,'debt',bk.price-comm,'agents'); } }
   // khách quen: cộng điểm + chi tiêu khi đã thu
-  if(bk.custId && bk.paid){ const c=custById(bk.custId); if(c){ c.spent=num(c.spent)+bk.price; const lo=st().settings.loyalty||{}; c.points=num(c.points)+Math.floor(bk.price/(lo.ratePer||100000)); markDirty('customers'); } }
+  if(bk.custId && bk.paid){ const c=custById(bk.custId); if(c){ const lo=st().settings.loyalty||{}; addNum(c,'spent',bk.price,'customers'); addNum(c,'points',Math.floor(bk.price/(lo.ratePer||100000)),'customers'); } }
   markDirty('trips'); flushSoft();
   closeSheet(); toast('✅ Đã bán ghế '+code);
   if(doprint) printTicket(t,code);
@@ -884,17 +905,17 @@ function seatDetailSheet(t,code){
 function kv(k,val){ return '<div class="kv"><span class="k">'+k+'</span><span class="b">'+val+'</span></div>'; }
 function togglePaid(tripId,code){
   const t=tripById(tripId); const b=t.seats[code]; if(!b)return;
-  b.paid=!b.paid; if(b.paid&&!b.method)b.method='cash';
-  if(b.custId){ const c=custById(b.custId); if(c){ const lo=st().settings.loyalty||{}; if(b.paid){ c.spent=num(c.spent)+num(b.price); c.points=num(c.points)+Math.floor(num(b.price)/(lo.ratePer||100000)); } else { c.spent=Math.max(0,num(c.spent)-num(b.price)); } markDirty('customers'); } }
+  b.paid=!b.paid; if(b.paid&&!b.method)b.method='cash'; storeSeat(t,code,b);   /* [NX30] */
+  if(b.custId){ const c=custById(b.custId); if(c){ const lo=st().settings.loyalty||{}; if(b.paid){ addNum(c,'spent',num(b.price),'customers'); addNum(c,'points',Math.floor(num(b.price)/(lo.ratePer||100000)),'customers'); } else { subNum(c,'spent',num(b.price),'customers'); } markDirty('customers'); } }
   markDirty('trips'); flushSoft(); closeSheet(); toast(b.paid?'💵 Đã thu':'Đã bỏ đã thu'); openTrip(tripId,true);
 }
 window.togglePaid=togglePaid;
 function cancelSeat(tripId,code){
   if(!ask('Huỷ chỗ '+code+'?'))return;
   const t=tripById(tripId); const b=t.seats[code]; if(!b)return;
-  if(b.agentId){ const a=agentById(b.agentId); if(a){ const comm=Math.round(num(b.price)*(a.commissionPct||0)/100); a.debt=Math.max(0,num(a.debt)-(num(b.price)-comm)); markDirty('agents'); } }
-  if(b.custId&&b.paid){ const c=custById(b.custId); if(c){ c.spent=Math.max(0,num(c.spent)-num(b.price)); markDirty('customers'); } }
-  delete t.seats[code]; markDirty('trips'); flushSoft(); closeSheet(); toast('Đã huỷ chỗ '+code); openTrip(tripId,true);
+  if(b.agentId){ const a=agentById(b.agentId); if(a){ const comm=Math.round(num(b.price)*(a.commissionPct||0)/100); subNum(a,'debt',num(b.price)-comm,'agents'); } }   /* [NX30] */
+  if(b.custId&&b.paid){ const c=custById(b.custId); if(c){ subNum(c,'spent',num(b.price),'customers'); } }
+  delete t.seats[code]; storeSeat(t,code,null); markDirty('trips'); flushSoft(); closeSheet(); toast('Đã huỷ chỗ '+code); openTrip(tripId,true);
 }
 window.cancelSeat=cancelSeat;
 
@@ -1334,7 +1355,7 @@ function settleAgent(id){ const a=agentById(id); if(!a)return;
     '<button class="btn ghost" onclick="closeSheet()">Huỷ</button><button class="btn ok block" onclick="doSettle(\''+id+'\')">✅ Xác nhận</button>');
 }
 window.settleAgent=settleAgent;
-function doSettle(id){ const a=agentById(id); const pay=vn('ag-pay'); a.debt=Math.max(0,num(a.debt)-pay); markDirty('agents'); flushSoft(); closeSheet(); toast('✅ Đã đối soát '+money(pay)); reboot(); }
+function doSettle(id){ const a=agentById(id); const pay=vn('ag-pay'); subNum(a,'debt',pay,'agents');   /* [NX30] cộng dồn trên máy chủ */ flushSoft(); closeSheet(); toast('✅ Đã đối soát '+money(pay)); reboot(); }
 window.doSettle=doSettle;
 function editAgent(id){
   const a=id?agentById(id):null;
@@ -2242,7 +2263,7 @@ import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersist
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, CACHE_SIZE_UNLIMITED,
   collection, doc, addDoc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, serverTimestamp, writeBatch,
-  query, where }
+  query, where, updateDoc, deleteField, increment, FieldPath }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -2265,7 +2286,7 @@ const db = (function(){
 
 const ADMIN_EMAIL='cuahangminhtri1@gmail.com';
 let TRIAL_DAYS=14;   /* [BV5] số ngày dùng thử = billing/info.ngayThu do app Quản Trị đặt (trống ⇒ 14, y Quản Trị) */
-const APP_VER = "2026-12-10-NX29";   /* [BV5] số bản — app Quản Trị (Trạm phát hành) đọc dòng này */
+const APP_VER = "2026-12-11-NX30";   /* [BV5] số bản — app Quản Trị (Trạm phát hành) đọc dòng này */
 const RENEW_PRICE=50000;
 const MA_APP='xe';
 const DAY=86400000;
@@ -2661,10 +2682,24 @@ async function flush(){
     _shadow[col]=shadowOf(items);
   }
 }
+/* [NX30] Ghi từng ghế (seats.<mã ghế>) và cộng dồn (increment) thay cho ghi đè cả bản ghi.
+   Sửa luôn bản "shadow" để flush() không ghi đè nguyên bản ghi nữa. Không có shadow ⇒ trả false, flush() ghi như cũ. */
+function patchShadow(col,id,fn){ const sh=_shadow[col]; if(!sh||sh[id]==null)return false;
+  try{ const o=JSON.parse(sh[id]); fn(o); sh[id]=JSON.stringify(o); return true; }catch(e){ return false; } }
+function seatSet(tripId,code,bk){ const id=String(tripId), c=String(code); if(!UID)return false;
+  const ok=patchShadow('trips',id,o=>{ if(!o.seats||typeof o.seats!=='object')o.seats={}; if(bk)o.seats[c]=JSON.parse(JSON.stringify(bk)); else delete o.seats[c]; });
+  if(!ok)return false;
+  try{ updateDoc(doc(cpath('trips'),id), new FieldPath('seats',c), bk?jclone(bk):deleteField()).catch(e=>{ console.error('seatSet',e); noteWriteErr(e); }); }catch(e){ noteWriteErr(e); }
+  return true; }
+function incField(col,id,field,delta){ id=String(id); if(!UID||!delta||!isFinite(delta))return !delta;
+  const ok=patchShadow(col,id,o=>{ o[field]=(Number(o[field])||0)+delta; });
+  if(!ok)return false;
+  try{ updateDoc(doc(cpath(col),id), {[field]:increment(delta)}).catch(e=>{ console.error('incField',e); noteWriteErr(e); }); }catch(e){ noteWriteErr(e); }
+  return true; }
 window.__STORE__={
   async load(){ if(!UID){ ST.state=ST.freshSeed(); return; } await initialLoad(); attachListeners(); _ready=true; window.__XE_SYNC_OK=true; },
   markDirty(c){ _dirty.add(c); },
-  flush
+  flush, seatSet, inc:incField
 };
 
 /* ═════════════════ GPS ═════════════════ */
@@ -2789,7 +2824,7 @@ if('serviceWorker' in navigator && /^https?:/.test(location.protocol)){
 <script type="module">
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-const APP_ID = "xe", APP_VERSION = "2026-12-10-NX29";
+const APP_ID = "xe", APP_VERSION = "2026-12-11-NX30";
 const FB = { apiKey:"AIzaSyA_kjQ-CdASRkf50Glz3kQajlkD5qGWC4k", authDomain:"so-no-cc57a.firebaseapp.com",
   projectId:"so-no-cc57a", storageBucket:"so-no-cc57a.firebasestorage.app",
   messagingSenderId:"571694791559", appId:"1:571694791559:web:8e409728a520e2d370b122" };
@@ -4444,7 +4479,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore, doc, setDoc, writeBatch, onSnapshot, serverTimestamp, increment, Bytes } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 (function(){
 "use strict";
-const GT = { app:"xe", fbTen:"xe", buildMac:"2026-12-10-NX29", ver:"GTT3" };
+const GT = { app:"xe", fbTen:"xe", buildMac:"2026-12-11-NX30", ver:"GTT3" };
 if (window.__GTT__) return;
 const API = window.__GTT__ = { ver: GT.ver, app: GT.app };
 const PROJ = "so-no-cc57a";
