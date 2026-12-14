@@ -2286,7 +2286,7 @@ const db = (function(){
 
 const ADMIN_EMAIL='cuahangminhtri1@gmail.com';
 let TRIAL_DAYS=14;   /* [BV5] số ngày dùng thử = billing/info.ngayThu do app Quản Trị đặt (trống ⇒ 14, y Quản Trị) */
-const APP_VER = "2026-12-11-NX30";   /* [BV5] số bản — app Quản Trị (Trạm phát hành) đọc dòng này */
+const APP_VER = "2026-12-14-NX31";   /* [BV5] số bản — app Quản Trị (Trạm phát hành) đọc dòng này */
 const RENEW_PRICE=50000;
 const MA_APP='xe';
 const DAY=86400000;
@@ -2728,6 +2728,17 @@ window.__gpsWatch=function(cb){ if(_gpsUnsub){ try{_gpsUnsub();}catch(e){} _gpsU
   try{ _gpsUnsub=onSnapshot(collection(db,'users',UID,'xe_gps'), snap=>{ const arr=[]; snap.forEach(d=>arr.push(Object.assign({},d.data(),{id:d.id}))); cb(arr); }, e=>{ console.warn('gps snap',e&&e.code); }); }catch(e){}
 };
 window.__gpsUnwatch=function(){ if(_gpsUnsub){ try{_gpsUnsub();}catch(e){} _gpsUnsub=null; } };
+/* [NX31] BỚT LƯỢT ĐỌC: đang ở màn GPS mà ẨN app (tắt màn hình / sang app khác) -> tạm ngừng nghe vị trí xe
+   (trước đây mỗi lần xe gửi vị trí = 1 lượt đọc dù không ai nhìn). Hiện app lại -> nghe lại ngay, vị trí mới nhất hiện liền.
+   Không đụng phần GỬI vị trí của tài xế. */
+(function(){ let cb0=null, nghi=false; const goc=window.__gpsWatch, gocU=window.__gpsUnwatch;
+  window.__gpsWatch=function(cb){ cb0=cb; if(document.hidden){ gocU(); nghi=true; return; } nghi=false; return goc(cb); };
+  window.__gpsUnwatch=function(){ cb0=null; nghi=false; return gocU(); };
+  document.addEventListener('visibilitychange', function(){ try{
+    if(document.hidden){ if(_gpsUnsub && cb0){ gocU(); nghi=true; } }
+    else if(nghi){ nghi=false; if(cb0) goc(cb0); }
+  }catch(e){} });
+})();
 
 /* ═════════════════ BOOT ═════════════════ */
 onAuthStateChanged(auth, async(user)=>{
@@ -2824,7 +2835,7 @@ if('serviceWorker' in navigator && /^https?:/.test(location.protocol)){
 <script type="module">
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-const APP_ID = "xe", APP_VERSION = "2026-12-11-NX30";
+const APP_ID = "xe", APP_VERSION = "2026-12-14-NX31";
 const FB = { apiKey:"AIzaSyA_kjQ-CdASRkf50Glz3kQajlkD5qGWC4k", authDomain:"so-no-cc57a.firebaseapp.com",
   projectId:"so-no-cc57a", storageBucket:"so-no-cc57a.firebasestorage.app",
   messagingSenderId:"571694791559", appId:"1:571694791559:web:8e409728a520e2d370b122" };
@@ -4479,7 +4490,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore, doc, setDoc, writeBatch, onSnapshot, serverTimestamp, increment, Bytes } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 (function(){
 "use strict";
-const GT = { app:"xe", fbTen:"xe", buildMac:"2026-12-11-NX30", ver:"GTT3" };
+const GT = { app:"xe", fbTen:"xe", buildMac:"2026-12-14-NX31", ver:"GTT3" };
 if (window.__GTT__) return;
 const API = window.__GTT__ = { ver: GT.ver, app: GT.app };
 const PROJ = "so-no-cc57a";
