@@ -2286,7 +2286,7 @@ const db = (function(){
 
 const ADMIN_EMAIL='cuahangminhtri1@gmail.com';
 let TRIAL_DAYS=14;   /* [BV5] số ngày dùng thử = billing/info.ngayThu do app Quản Trị đặt (trống ⇒ 14, y Quản Trị) */
-const APP_VER = "2026-12-17-NX33";   /* [BV5] số bản — app Quản Trị (Trạm phát hành) đọc dòng này */
+const APP_VER = "2026-12-23-NX34";   /* [BV5] số bản — app Quản Trị (Trạm phát hành) đọc dòng này */
 const RENEW_PRICE=50000;
 const MA_APP='xe';
 const DAY=86400000;
@@ -2837,7 +2837,7 @@ if('serviceWorker' in navigator && /^https?:/.test(location.protocol)){
 <script type="module">
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-const APP_ID = "xe", APP_VERSION = "2026-12-17-NX33";
+const APP_ID = "xe", APP_VERSION = "2026-12-23-NX34";
 const FB = { apiKey:"AIzaSyA_kjQ-CdASRkf50Glz3kQajlkD5qGWC4k", authDomain:"so-no-cc57a.firebaseapp.com",
   projectId:"so-no-cc57a", storageBucket:"so-no-cc57a.firebasestorage.app",
   messagingSenderId:"571694791559", appId:"1:571694791559:web:8e409728a520e2d370b122" };
@@ -4492,7 +4492,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore, doc, setDoc, writeBatch, onSnapshot, serverTimestamp, increment, Bytes } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 (function(){
 "use strict";
-const GT = { app:"xe", fbTen:"xe", buildMac:"2026-12-17-NX33", ver:"GTT3" };
+const GT = { app:"xe", fbTen:"xe", buildMac:"2026-12-23-NX34", ver:"GTT3" };
 if (window.__GTT__) return;
 const API = window.__GTT__ = { ver: GT.ver, app: GT.app };
 const PROJ = "so-no-cc57a";
@@ -5071,7 +5071,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 (function(){
 "use strict";
-const KX = { app:"xe", fbTen:"xe", ten:"NhàXe Pro", buildMac:"2026-12-17-NX33", ver:"KX1" };
+const KX = { app:"xe", fbTen:"xe", ten:"NhàXe Pro", buildMac:"2026-12-23-NX34", ver:"KX1" };
 if (window.__KX1__) return;
 const API = window.__KX1__ = { ver: KX.ver, app: KX.app };
 const PROJ = "so-no-cc57a", CHU = "cuahangminhtri1@gmail.com", HOT = "0977823979", K_CN = "kx1_cn_" + KX.app;
