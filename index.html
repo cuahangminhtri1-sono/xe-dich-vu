@@ -959,6 +959,28 @@ window.saveTrip=saveTrip;
 function delTrip(id){ if(!ask('Xoá hẳn chuyến này? (kể cả vé đã đặt)'))return; st().trips=st().trips.filter(x=>x.id!==id); markDirty('trips'); flushSoft(); closeSheet(); SELL_TRIP=null; toast('Đã xoá chuyến'); setTab('trips'); }
 window.delTrip=delTrip;
 
+/* ═══ [NX35] XEM DỮ LIỆU CŨ (cách của Sổ Nợ): app chỉ mở sẵn phần gần đây cho nhẹ, phần cũ hơn chỉ tải khi bấm xem.
+   Danh sách dài cũng chỉ vẽ dần từng 60 dòng cho máy yếu khỏi đứng. ═══ */
+const XEM_BUOC=60; const XEM_N={}, XEM_LEN={}; let XEM_BAN=false;
+function conCu(col){ try{ return !!(window.__STORE__&&window.__STORE__.conCu&&window.__STORE__.conCu(col)); }catch(e){ return false; } }
+function veDan(key,col,list,card,ten){ const n=XEM_N[key]||XEM_BUOC; XEM_LEN[key]=list.length; let h=list.slice(0,n).map(card).join('');
+  if(list.length>n||(ten&&conCu(col))) h+='<button class="btn ghost block" style="margin:4px 0 12px" onclick="xemCu(\''+key+'\',\''+(ten?col:'')+'\')">'+(XEM_BAN?'⏳ Đang tải...':(list.length>n?'⬇️ Xem thêm':'⬇️ Xem '+ten+' cũ hơn'))+'</button>';
+  return h; }
+async function xemCu(key,col){ if(XEM_BAN)return; const n=XEM_N[key]||XEM_BUOC, dau=XEM_LEN[key]||0; XEM_N[key]=Math.max(n,Math.min(dau,n))+XEM_BUOC;
+  if(dau>n||!col){ render(); return; }
+  XEM_BAN=true; render(); let ok=true;
+  try{ for(let i=0;i<6&&ok&&conCu(col)&&(XEM_LEN[key]||0)<=dau;i++){ ok=await window.__STORE__.taiThem(col,100); render(); } }catch(e){ ok=false; }
+  XEM_BAN=false; render();
+  if(!ok) toast('⚠️ Chưa tải được phần cũ, kiểm tra mạng rồi bấm lại'); else if((XEM_LEN[key]||0)<=dau&&!conCu(col)) toast('Đã hết, không còn dữ liệu cũ hơn'); }
+window.xemCu=xemCu;
+/* Báo cáo / chi phí nhiều ngày: tải đủ số ngày đang xem rồi mới tin con số. Trả '' khi đã đủ. */
+let CU_LOI=false, CU_DANG=false;
+function duNgay(from,cols){ const S=window.__STORE__; if(!S||!S.duTu||S.duTu(cols,from)){ CU_LOI=false; return ''; }
+  if(!CU_DANG&&!CU_LOI){ CU_DANG=true; S.taiTu(cols,from).then(ok=>{ CU_LOI=!ok; },()=>{ CU_LOI=true; }).then(()=>{ CU_DANG=false; if(CUR==='reports'||CUR==='expenses')render(); }); }
+  return CU_LOI?'<div class="alert-row dan" style="margin-bottom:12px"><span>⚠️</span><div style="flex:1">Chưa tải đủ dữ liệu cũ nên số dưới đây có thể thiếu. <button class="btn ghost xs" onclick="taiLaiCu()">Tải lại</button></div></div>'
+    :'<div class="note-box" style="margin-bottom:12px">⏳ Đang tải thêm dữ liệu cũ, số sẽ đủ sau giây lát...</div>'; }
+window.taiLaiCu=function(){ CU_LOI=false; render(); };
+
 /* ==================== CHUYẾN (quản lý) ==================== */
 let TRIP_FILTER='upcoming';
 function renderTrips(){
@@ -972,8 +994,8 @@ function renderTrips(){
   let h='<div class="page-h"><h2>🚌 Chuyến</h2><button class="btn blue sm" onclick="editTrip()">+ Tạo chuyến</button></div>';
   h+='<div class="seg" style="margin-bottom:12px">'+[['upcoming','Sắp chạy'],['today','Hôm nay'],['done','Hoàn thành'],['cancelled','Đã huỷ']]
     .map(([k,l])=>'<button class="'+(TRIP_FILTER===k?'on':'')+'" onclick="setTripFilter(\''+k+'\')">'+l+'</button>').join('')+'</div>';
-  if(!list.length) h+='<div class="card"><div class="empty"><span class="ic">🚌</span>Không có chuyến.</div></div>';
-  else h+=list.map(tripCard).join('');
+  if(!list.length) h+='<div class="card"><div class="empty"><span class="ic">🚌</span>Không có chuyến.</div></div>'+(TRIP_FILTER==='done'||TRIP_FILTER==='cancelled'?veDan('trips_'+TRIP_FILTER,'trips',list,tripCard,'chuyến'):'');
+  else h+=veDan('trips_'+TRIP_FILTER,'trips',list,tripCard,TRIP_FILTER==='done'||TRIP_FILTER==='cancelled'?'chuyến':'');
   $('#view').innerHTML=h;
 }
 function setTripFilter(k){ TRIP_FILTER=k; render(); }
@@ -993,8 +1015,8 @@ function renderCargo(){
     +stat('gold','💵 COD phải giao',money(codTotal),'')+'</div>';
   h+='<div class="seg" style="margin-bottom:12px">'+[['active','Đang chạy'],['cod','Còn COD'],['done','Đã giao']]
     .map(([k,l])=>'<button class="'+(CARGO_FILTER===k?'on':'')+'" onclick="setCargoFilter(\''+k+'\')">'+l+'</button>').join('')+'</div>';
-  if(!list.length) h+='<div class="card"><div class="empty"><span class="ic">📦</span>Không có kiện hàng.</div></div>';
-  else h+=list.map(parcelCard).join('');
+  if(!list.length) h+='<div class="card"><div class="empty"><span class="ic">📦</span>Không có kiện hàng.</div></div>'+(CARGO_FILTER==='active'?'':veDan('cargo_'+CARGO_FILTER,'parcels',list,parcelCard,'hàng'));
+  else h+=veDan('cargo_'+CARGO_FILTER,'parcels',list,parcelCard,CARGO_FILTER==='active'?'':'hàng');
   $('#view').innerHTML=h;
 }
 function setCargoFilter(k){ CARGO_FILTER=k; render(); }
@@ -1284,8 +1306,8 @@ function renderCustomers(){
 }
 function custSearch(val){ CUST_Q=val; const el=$('#view'); const sc=el?el.scrollTop:0; render(); if($('#view'))$('#view').scrollTop=sc; const inp=$('#view').querySelector('input'); if(inp){inp.focus(); inp.setSelectionRange(inp.value.length,inp.value.length);} }
 window.custSearch=custSearch;
-function custDetail(id){
-  const c=custById(id); if(!c)return; const lo=st().settings.loyalty||{}; const t=tierOf(c.spent,lo.tiers);
+function custDetail(id,_n){
+  _n=_n||10; const c=custById(id); if(!c)return; const lo=st().settings.loyalty||{}; const t=tierOf(c.spent,lo.tiers);
   // lịch sử vé
   const hist=[]; (st().trips||[]).forEach(tp=>{ Object.entries(tp.seats||{}).forEach(([code,b])=>{ if(b.custId===id||(b.phone&&b.phone===c.phone)){ hist.push({tp,code,b}); } }); });
   hist.sort((a,b)=>toMs(b.tp.departAt)-toMs(a.tp.departAt));
@@ -1295,11 +1317,16 @@ function custDetail(id){
     +kv('Tổng chi','<span class="money">'+money(c.spent)+'</span>')+kv('Điểm','⭐ '+money0(c.points))
     +(c.note?kv('Ghi chú',esc(c.note)):'')+'</div>'
     +'<div class="sec-h"><h3>🎫 Lịch sử đi ('+hist.length+')</h3></div>'
-    +(hist.length?('<div class="card tight">'+hist.slice(0,10).map(x=>{const r=routeById(x.tp.routeId);return '<div class="kv"><div><div class="b sm">'+esc(r?r.name:'?')+' · ghế '+x.code+'</div><div class="tiny muted">'+fmtDT(x.tp.departAt)+'</div></div><div class="money sm">'+money(x.b.price)+'</div></div>';}).join('')+'</div>'):'<div class="note-box">Chưa có lịch sử.</div>');
+    +(hist.length?('<div class="card tight">'+hist.slice(0,_n).map(x=>{const r=routeById(x.tp.routeId);return '<div class="kv"><div><div class="b sm">'+esc(r?r.name:'?')+' · ghế '+x.code+'</div><div class="tiny muted">'+fmtDT(x.tp.departAt)+'</div></div><div class="money sm">'+money(x.b.price)+'</div></div>';}).join('')+'</div>'):'<div class="note-box">Chưa có lịch sử.</div>')
+    +(hist.length>_n||conCu('trips')?'<button class="btn ghost block" style="margin-top:8px" onclick="custCu(\''+c.id+'\','+_n+','+hist.length+')">⬇️ Xem chuyến cũ hơn</button>':'');   /* [NX35] */
   const foot='<button class="btn ghost" onclick="closeSheet()">Đóng</button><button class="btn blue block" onclick="editCustomer(\''+c.id+'\')">✏️ Sửa</button>';
   openSheet('👤 '+esc(c.name),body,foot);
 }
 window.custDetail=custDetail;
+async function custCu(id,n,co){ if(co>n){ custDetail(id,n+20); return; } if(XEM_BAN)return; XEM_BAN=true; toast('⏳ Đang tìm chuyến cũ hơn...'); let ok=false;
+  try{ ok=await window.__STORE__.taiThem('trips',300); }catch(e){} XEM_BAN=false;
+  if(!ok){ toast('⚠️ Chưa tải được phần cũ, kiểm tra mạng rồi bấm lại'); return; } custDetail(id,n+20); if(!conCu('trips')) toast('Đã xem hết chuyến cũ'); }
+window.custCu=custCu;
 function editCustomer(id){
   const c=id?custById(id):null;
   const body='<label>Họ tên</label><input id="c-name" value="'+esc(c?c.name:'')+'">'
@@ -1423,10 +1450,11 @@ function renderExpenses(){
   const typeName={fuel:'⛽ Nhiên liệu',toll:'🛣️ Cầu đường',repair:'🔧 Sửa chữa/BD',salary:'💵 Lương',other:'📦 Khác'};
   let h='<div class="page-h"><h2>💸 Chi phí</h2><button class="btn blue sm" onclick="editExpense()">+ Chi</button></div>';
   h+='<div class="seg" style="margin-bottom:12px">'+[[7,'7 ngày'],[30,'30 ngày'],[90,'90 ngày']].map(([k,l])=>'<button class="'+(EXP_RANGE===k?'on':'')+'" onclick="setExpRange('+k+')">'+l+'</button>').join('')+'</div>';
+  h+=duNgay(from,['expenses']);   /* [NX35] */
   h+='<div class="stat gold" style="margin-bottom:12px"><div class="lbl">Tổng chi '+EXP_RANGE+' ngày</div><div class="val">'+money(total)+'</div></div>';
   h+='<div class="card tight" style="margin-bottom:12px">'+Object.keys(typeName).map(k=>byType[k]?('<div class="kv"><span class="k">'+typeName[k]+'</span><span class="money">'+money(byType[k])+'</span></div>'):'').join('')+'</div>';
   if(!list.length){ h+='<div class="card"><div class="empty"><span class="ic">💸</span>Chưa có chi phí.</div></div>'; }
-  else h+=list.map(e=>{ const vh=vehById(e.vehicleId); return '<div class="card tight" style="margin-bottom:8px"><div class="row"><div style="flex:1;min-width:0"><div class="b sm">'+((typeName[e.type]||'📦 Khác'))+(e.note?(' · '+esc(e.note)):'')+'</div><div class="tiny muted">'+fmtDate(e.ts)+(vh?(' · '+esc(vh.plate)):'')+(e.type==='fuel'&&e.liters?(' · '+e.liters+'L'):'')+'</div></div><div class="money txt-danger">-'+money0(e.amount)+'</div><button class="icon-btn" onclick="delExpense(\''+e.id+'\')">✕</button></div></div>'; }).join('');
+  else h+=veDan('exp','expenses',list,e=>{ const vh=vehById(e.vehicleId); return '<div class="card tight" style="margin-bottom:8px"><div class="row"><div style="flex:1;min-width:0"><div class="b sm">'+((typeName[e.type]||'📦 Khác'))+(e.note?(' · '+esc(e.note)):'')+'</div><div class="tiny muted">'+fmtDate(e.ts)+(vh?(' · '+esc(vh.plate)):'')+(e.type==='fuel'&&e.liters?(' · '+e.liters+'L'):'')+'</div></div><div class="money txt-danger">-'+money0(e.amount)+'</div><button class="icon-btn" onclick="delExpense(\''+e.id+'\')">✕</button></div></div>'; },'');
   $('#view').innerHTML=h;
 }
 function setExpRange(k){ EXP_RANGE=k; render(); }
@@ -1455,7 +1483,7 @@ function delExpense(id){ if(!ask('Xoá?'))return; st().expenses=st().expenses.fi
 window.delExpense=delExpense;
 
 /* ==================== BÁO CÁO ==================== */
-let REP_RANGE=7;
+let REP_RANGE=7; const HCOLS_BC=['trips','parcels','expenses','contracts'];   /* [NX35] */
 function renderReports(){
   const from=startOfDay(Date.now())-(REP_RANGE-1)*DAY, to=startOfDay(Date.now())+DAY;
   const trips=(st().trips||[]).filter(t=>inRange(t.departAt,from,to)&&t.status!=='cancelled');
@@ -1480,6 +1508,7 @@ function renderReports(){
 
   let h='<div class="page-h"><h2>📈 Báo cáo</h2><button class="btn ghost sm" onclick="printReport()">🖨️ In</button></div>';
   h+='<div class="seg" style="margin-bottom:12px">'+[[7,'7 ngày'],[30,'30 ngày'],[90,'90 ngày']].map(([k,l])=>'<button class="'+(REP_RANGE===k?'on':'')+'" onclick="setRepRange('+k+')">'+l+'</button>').join('')+'</div>';
+  h+=duNgay(from,HCOLS_BC);   /* [NX35] */
   h+='<div class="stats" style="margin-bottom:14px">'
     +stat('hl','💰 Doanh thu',money(rev),'')
     +stat('','💸 Chi phí',money(expTotal),'')
@@ -1558,7 +1587,7 @@ function renderSettings(){
   h+='<div class="sec-h"><h3>💾 Dữ liệu</h3></div><div class="card tight"><div class="row wrap" style="gap:8px">'
     +'<button class="btn ghost sm" onclick="backupJSON()">⬇️ Sao lưu JSON</button>'
     +'<span class="pill '+(window.__XE_SYNC_OK?'ok':'g')+'"><span class="dot on"></span> Đám mây Firebase</span></div>'
-    +'<div class="note-box" style="margin-top:8px">Dữ liệu tự đồng bộ đám mây (dùng chung nhiều máy). App vẫn chạy khi mất mạng.</div></div>';
+    +'<div class="note-box" style="margin-top:8px">Dữ liệu tự đồng bộ đám mây (dùng chung nhiều máy). App vẫn chạy khi mất mạng.<br>Cho nhẹ máy, app mở sẵn phần gần đây. Muốn coi chuyến, hàng, hợp đồng đã xong từ lâu thì vào mục đó, bấm <b>⬇️ Xem cũ hơn</b> ở cuối danh sách. Sao lưu và xuất CSV luôn lấy trọn, kể cả phần cũ.</div></div>';
   h+='<div style="text-align:center;padding:20px 0;color:var(--muted2);font-size:12px">NhàXe Pro · Online · build cho Minh Trí<br>Hỗ trợ: 0977 823 979</div>';
   $('#view').innerHTML=h;
 }
@@ -1596,21 +1625,28 @@ function addCustomLayout(){
 window.addCustomLayout=addCustomLayout;
 function doAddLayout(){ const n=clamp(vn('cl-n'),1,60); const L=autoLayout(n); L.id='custom'+Date.now().toString(36); L.name='Ghế '+n+' chỗ (tự tạo)'; st().settings.layouts.push(L); markDirty('settings'); flushSoft(); closeSheet(); toast('✅ Đã thêm mẫu '+n+' chỗ'); render(); }
 window.doAddLayout=doAddLayout;
-function backupJSON(){ const data={}; X.COLLECTIONS.forEach(c=>data[c]=st()[c]); const blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='NhaXePro-'+dayKey(Date.now())+'.json'; a.click(); toast('⬇️ Đã tải sao lưu'); }
+/* [NX35] lấy TRỌN dữ liệu (phần đang mở + phần cũ trên đám mây). Mất mạng ⇒ hỏi, không lẳng lặng xuất thiếu. */
+async function layTron(cols){ const ra={}; let ok=true; toast('⏳ Đang lấy trọn dữ liệu...');
+  for(const c of cols){ let cu=null; try{ cu=window.__STORE__&&window.__STORE__.docHet?await window.__STORE__.docHet(c):[]; }catch(e){ cu=null; } if(!cu){ ok=false; cu=[]; }
+    const co={}; (st()[c]||[]).forEach(x=>{ if(x)co[String(x.id)]=1; }); ra[c]=(st()[c]||[]).concat(cu.filter(x=>!co[String(x.id)])); }
+  if(!ok&&!ask('Mạng đang yếu nên chưa lấy được phần dữ liệu cũ. Vẫn tải phần đang có?')) return null;
+  return ra; }
+async function backupJSON(){ const cu=await layTron(['trips','parcels','expenses','contracts']); if(!cu)return; const data={}; X.COLLECTIONS.forEach(c=>data[c]=cu[c]||st()[c]); const blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='NhaXePro-'+dayKey(Date.now())+'.json'; a.click(); toast('⬇️ Đã tải sao lưu'); }
 window.backupJSON=backupJSON;
 
 /* ==================== CSV ==================== */
 function csvEsc(s){ s=String(s==null?'':s); return /[",\n]/.test(s)?('"'+s.replace(/"/g,'""')+'"'):s; }
 function download(name,rows){ const blob=new Blob(['\ufeff'+rows.map(r=>r.map(csvEsc).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); toast('📤 Đã xuất CSV'); }
-function exportCSV(kind){
+async function exportCSV(kind){
+  const cu=await layTron([kind]); if(!cu)return; const ds=cu[kind];   /* [NX35] */
   if(kind==='trips'){ const rows=[['Mã chuyến','Tuyến','Ngày giờ','Xe','Ghế','Khách','SĐT','Chặng','Giá','Đã thu']];
-    (st().trips||[]).forEach(t=>{ const r=routeById(t.routeId),vh=vehById(t.vehicleId); Object.entries(t.seats||{}).forEach(([code,b])=>{ rows.push([t.code,r?r.name:'',fmtDT(t.departAt),vh?vh.plate:'',code,b.name,b.phone,(b.pickup||'')+'→'+(b.dropoff||''),b.price,b.paid?'x':'']); }); });
+    ds.forEach(t=>{ const r=routeById(t.routeId),vh=vehById(t.vehicleId); Object.entries(t.seats||{}).forEach(([code,b])=>{ rows.push([t.code,r?r.name:'',fmtDT(t.departAt),vh?vh.plate:'',code,b.name,b.phone,(b.pickup||'')+'→'+(b.dropoff||''),b.price,b.paid?'x':'']); }); });
     download('Ve-'+dayKey(Date.now())+'.csv',rows);
   } else if(kind==='parcels'){ const rows=[['Mã','Ngày','Hàng','Gửi','Nhận','Tuyến','Cước','ĐãThuCước','COD','ĐãGiaoCOD','Trạng thái']];
-    (st().parcels||[]).forEach(p=>{ const r=routeById(p.routeId); rows.push([p.code,fmtDate(p.createdTs),p.desc,(p.sender||{}).name,(p.receiver||{}).name,r?r.name:'',p.fee,p.feePaid?'x':'',p.cod,p.codCollected?'x':'',p.status]); });
+    ds.forEach(p=>{ const r=routeById(p.routeId); rows.push([p.code,fmtDate(p.createdTs),p.desc,(p.sender||{}).name,(p.receiver||{}).name,r?r.name:'',p.fee,p.feePaid?'x':'',p.cod,p.codCollected?'x':'',p.status]); });
     download('HangHoa-'+dayKey(Date.now())+'.csv',rows);
   } else if(kind==='expenses'){ const rows=[['Ngày','Loại','Xe','Số tiền','Lít','Odo','Ghi chú']];
-    (st().expenses||[]).forEach(e=>{ const vh=vehById(e.vehicleId); rows.push([fmtDate(e.ts),e.type,vh?vh.plate:'',e.amount,e.liters,e.odo,e.note]); });
+    ds.forEach(e=>{ const vh=vehById(e.vehicleId); rows.push([fmtDate(e.ts),e.type,vh?vh.plate:'',e.amount,e.liters,e.odo,e.note]); });
     download('ChiPhi-'+dayKey(Date.now())+'.csv',rows);
   }
 }
@@ -1982,6 +2018,7 @@ function printManifest(tripId){
 window.printManifest=printManifest;
 function printReport(){
   const from=startOfDay(Date.now())-(REP_RANGE-1)*DAY, to=startOfDay(Date.now())+DAY;
+  if(duNgay(from,HCOLS_BC)){ toast(CU_LOI?'⚠️ Chưa tải đủ dữ liệu cũ, kiểm tra mạng rồi thử lại':'⏳ Đang tải dữ liệu cũ, chờ chút rồi bấm In lại'); return; }   /* [NX35] */
   const trips=(st().trips||[]).filter(t=>inRange(t.departAt,from,to)&&t.status!=='cancelled');
   const parcels=(st().parcels||[]).filter(p=>inRange(p.createdTs,from,to)&&p.status!=='cancelled');
   const exps=(st().expenses||[]).filter(e=>inRange(e.ts,from,to));
@@ -2121,15 +2158,15 @@ function renderContracts(){
   else if(CT_FILTER==='active') list=list.filter(c=>c.status==='active');
   else if(CT_FILTER==='done') list=list.filter(c=>c.status==='done');
   else if(CT_FILTER==='cancelled') list=list.filter(c=>c.status==='cancelled');
-  list.sort((a,b)=>toMs(a.startAt)-toMs(b.startAt));
+  list.sort((a,b)=>(CT_FILTER==='done'||CT_FILTER==='cancelled')?toMs(b.startAt)-toMs(a.startAt):toMs(a.startAt)-toMs(b.startAt));   /* [NX35] xong / huỷ: mới nhất lên trước */
   const owed=(st().contracts||[]).filter(c=>c.status!=='cancelled'&&!c.settled).reduce((s,c)=>s+(num(c.total)-num(c.deposit)),0);
   let h='<div class="page-h"><h2>📄 Hợp đồng thuê xe</h2><button class="btn blue sm" onclick="editContract()">+ Hợp đồng</button></div>';
   h+='<div class="stats" style="grid-template-columns:repeat(2,1fr);margin-bottom:12px">'
     +stat('','Đang/sắp thuê',(st().contracts||[]).filter(c=>c.status==='active'||c.status==='pending').length+'','')
     +stat('gold','Còn phải thu',money(owed),'')+'</div>';
   h+='<div class="seg" style="margin-bottom:12px">'+[['upcoming','Sắp tới'],['active','Đang thuê'],['done','Xong'],['cancelled','Huỷ']].map(([k,l])=>'<button class="'+(CT_FILTER===k?'on':'')+'" onclick="setCtFilter(\''+k+'\')">'+l+'</button>').join('')+'</div>';
-  if(!list.length) h+='<div class="card"><div class="empty"><span class="ic">📄</span>Không có hợp đồng.<br><button class="btn blue sm" style="margin-top:10px" onclick="editContract()">+ Tạo hợp đồng</button></div></div>';
-  else h+=list.map(contractCard).join('');
+  if(!list.length) h+='<div class="card"><div class="empty"><span class="ic">📄</span>Không có hợp đồng.<br><button class="btn blue sm" style="margin-top:10px" onclick="editContract()">+ Tạo hợp đồng</button></div></div>'+(CT_FILTER==='done'||CT_FILTER==='cancelled'?veDan('ct_'+CT_FILTER,'contracts',list,contractCard,'hợp đồng'):'');
+  else h+=veDan('ct_'+CT_FILTER,'contracts',list,contractCard,CT_FILTER==='done'||CT_FILTER==='cancelled'?'hợp đồng':'');
   $('#view').innerHTML=h;
 }
 function setCtFilter(k){ CT_FILTER=k; render(); }
@@ -2263,7 +2300,7 @@ import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersist
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, CACHE_SIZE_UNLIMITED,
   collection, doc, addDoc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, serverTimestamp, writeBatch,
-  query, where, updateDoc, deleteField, increment, FieldPath }
+  query, where, orderBy, limit, startAfter, updateDoc, deleteField, increment, FieldPath }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -2286,7 +2323,7 @@ const db = (function(){
 
 const ADMIN_EMAIL='cuahangminhtri1@gmail.com';
 let TRIAL_DAYS=14;   /* [BV5] số ngày dùng thử = billing/info.ngayThu do app Quản Trị đặt (trống ⇒ 14, y Quản Trị) */
-const APP_VER = "2026-12-23-NX34";   /* [BV5] số bản — app Quản Trị (Trạm phát hành) đọc dòng này */
+const APP_VER = "2026-12-31-NX35";   /* [BV5] số bản — app Quản Trị (Trạm phát hành) đọc dòng này */
 const RENEW_PRICE=50000;
 const MA_APP='xe';
 const DAY=86400000;
@@ -2653,7 +2690,7 @@ async function initialLoad(){
 function mergeHeavy(col,snap,part){
   if(!_parts[col])_parts[col]={win:{},open:{}};
   const m={}; snap.forEach(d=>{ m[d.id]=Object.assign({},unwrapArr(d.data()),{id:d.id}); }); _parts[col][part]=m;
-  ST.state[col]=Object.values(Object.assign({},_parts[col].win,_parts[col].open));
+  ST.state[col]=Object.values(Object.assign({},...Object.values(_parts[col])));   /* [NX35] gồm cả phần cũ đã mở xem */
   _shadow[col]=shadowOf(ST.state[col]);
   if(_ready)reboot();
 }
@@ -2664,7 +2701,27 @@ function attachListeners(){
     onSnapshot(query(cpath(col),where(tf,'>=',_liveFrom[col])), snap=>mergeHeavy(col,snap,'win'), e=>{ if(e&&e.code==='permission-denied')bv4BiChoi(); console.warn('snap-win',col,e&&e.code); });
     if(OPENQ[col]) onSnapshot(query(cpath(col),where('status','in',OPENQ[col])), snap=>mergeHeavy(col,snap,'open'), e=>{ if(e&&e.code==='permission-denied')bv4BiChoi(); console.warn('snap-open',col,e&&e.code); });
   });
+  /* [NX35] hợp đồng CHƯA THU ĐỦ: luôn mở sẵn dù cũ bao lâu, để "Còn phải thu" không rớt nợ của hợp đồng quá 180 ngày */
+  onSnapshot(query(cpath('contracts'),where('settled','==',false)), snap=>mergeHeavy('contracts',snap,'no'), e=>{ console.warn('snap-no',e&&e.code); });
 }
+/* ═══ [NX35] PHẦN CŨ — chỉ tải khi cần. _cuTu[col] = mốc cũ nhất đã có đủ (0 = đã hết). Phần cũ cũng NGHE trực tiếp như phần
+   gần đây ⇒ máy khác sửa / xoá là thấy, và máy này không bao giờ ghi đè bằng bản cũ. Chưa được máy chủ xác nhận ⇒ không tính. ═══ */
+const _cuTu={}, _cuCho={}; let _cuSo=0;
+function mocCu(col){ return _cuTu[col]!==undefined?_cuTu[col]:_liveFrom[col]; }
+function ngheCu(col,q,xong){ const u=UID; return new Promise(res=>{ const part='cu'+(++_cuSo); let da=false, bo=null, h=null;
+  const huy=()=>{ if(da)return; da=true; try{ bo&&bo(); }catch(e){} res(false); };
+  h=setTimeout(huy,20000);
+  bo=onSnapshot(q,{includeMetadataChanges:true},snap=>{ if(u!==UID)return; if(!da){ if(snap.metadata.fromCache)return; da=true; clearTimeout(h); mergeHeavy(col,snap,part); xong(snap); res(true); return; }
+    if(snap.docChanges().length)mergeHeavy(col,snap,part); },e=>{ console.warn('snap-cu',col,e&&e.code); clearTimeout(h); huy(); }); }); }
+function xepHang(col,viec){ const p=(_cuCho[col]||Promise.resolve()).then(viec,viec); _cuCho[col]=p.catch(()=>{}); return p; }
+function taiThem(col,n){ return xepHang(col,()=>{ const tf=HEAVY[col], moc=mocCu(col); if(!UID||!tf||moc===undefined)return false; if(moc<=0)return true;
+  return ngheCu(col,query(cpath(col),where(tf,'<',moc),orderBy(tf,'desc'),limit(n)),snap=>{ let min=moc; snap.forEach(d=>{ const t=Number(d.data()[tf]); if(t<min)min=t; }); _cuTu[col]=snap.size<n?0:(min+1<moc?min+1:min);   /* +1: lượt sau lấy lại đúng mốc này, khỏi sót chuyến cùng giờ */ }); }); }
+function taiTu(cols,from){ return Promise.all(cols.map(col=>xepHang(col,()=>{ const tf=HEAVY[col], moc=mocCu(col); if(!UID||!tf||moc===undefined)return false; if(moc<=from)return true;
+  return ngheCu(col,query(cpath(col),where(tf,'>=',from),where(tf,'<',moc)),()=>{ _cuTu[col]=from; }); }))).then(a=>a.every(Boolean)); }
+/* Sao lưu / xuất CSV: đọc 1 lượt phần cũ rồi thôi, không giữ trong máy. Đang mất mạng ⇒ trả null (để app hỏi lại, không xuất thiếu). */
+async function docHet(col){ const tf=HEAVY[col], moc=mocCu(col); if(!UID||!tf||moc===undefined)return null; if(moc<=0)return [];
+  const ra=[]; let sau=null; for(;;){ const q=sau?query(cpath(col),where(tf,'<',moc),orderBy(tf,'desc'),startAfter(sau),limit(500)):query(cpath(col),where(tf,'<',moc),orderBy(tf,'desc'),limit(500));
+    const qs=await getDocs(q); if(qs.metadata.fromCache)return null; docsOf(qs).forEach(x=>ra.push(x)); if(qs.size<500)return ra; sau=qs.docs[qs.size-1]; } }
 /* KHÔNG await commit: mất mạng thì promise của batch.commit() KHÔNG BAO GIỜ resolve.
    Bản cũ await tuần tự => kho đầu tiên treo là các kho SAU không kịp đưa vào hàng đợi,
    mà _dirty đã xoá => thay đổi chỉ còn trong RAM => đóng app là mất trắng.
@@ -2701,7 +2758,8 @@ function incField(col,id,field,delta){ id=String(id); if(!UID||!delta||!isFinite
 window.__STORE__={
   async load(){ if(!UID){ ST.state=ST.freshSeed(); return; } await initialLoad(); attachListeners(); _ready=true; window.__XE_SYNC_OK=true; },
   markDirty(c){ _dirty.add(c); },
-  flush, seatSet, inc:incField
+  flush, seatSet, inc:incField,
+  taiThem, taiTu, docHet, conCu:col=>{ const m=mocCu(col); return m!==undefined&&m>0; }, duTu:(cols,from)=>cols.every(c=>{ const m=mocCu(c); return m===undefined||m<=from; })   /* [NX35] */
 };
 
 /* ═════════════════ GPS ═════════════════ */
@@ -2837,7 +2895,7 @@ if('serviceWorker' in navigator && /^https?:/.test(location.protocol)){
 <script type="module">
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-const APP_ID = "xe", APP_VERSION = "2026-12-23-NX34";
+const APP_ID = "xe", APP_VERSION = "2026-12-31-NX35";
 const FB = { apiKey:"AIzaSyA_kjQ-CdASRkf50Glz3kQajlkD5qGWC4k", authDomain:"so-no-cc57a.firebaseapp.com",
   projectId:"so-no-cc57a", storageBucket:"so-no-cc57a.firebasestorage.app",
   messagingSenderId:"571694791559", appId:"1:571694791559:web:8e409728a520e2d370b122" };
@@ -4492,7 +4550,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore, doc, setDoc, writeBatch, onSnapshot, serverTimestamp, increment, Bytes } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 (function(){
 "use strict";
-const GT = { app:"xe", fbTen:"xe", buildMac:"2026-12-23-NX34", ver:"GTT3" };
+const GT = { app:"xe", fbTen:"xe", buildMac:"2026-12-31-NX35", ver:"GTT3" };
 if (window.__GTT__) return;
 const API = window.__GTT__ = { ver: GT.ver, app: GT.app };
 const PROJ = "so-no-cc57a";
@@ -5071,7 +5129,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 (function(){
 "use strict";
-const KX = { app:"xe", fbTen:"xe", ten:"NhàXe Pro", buildMac:"2026-12-23-NX34", ver:"KX1" };
+const KX = { app:"xe", fbTen:"xe", ten:"NhàXe Pro", buildMac:"2026-12-31-NX35", ver:"KX1" };
 if (window.__KX1__) return;
 const API = window.__KX1__ = { ver: KX.ver, app: KX.app };
 const PROJ = "so-no-cc57a", CHU = "cuahangminhtri1@gmail.com", HOT = "0977823979", K_CN = "kx1_cn_" + KX.app;
